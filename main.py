@@ -4,6 +4,11 @@ from typing import Literal
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+import psycopg
+from psycopg.rows import dict_row
+
+DB = "dbname=clearwater"
+
 app = FastAPI(title="Clearwater Quotes API")
 
 # ---------- PRICES (all in dollars) ----------
@@ -118,7 +123,21 @@ def create_quote(req: QuoteRequest):
     techs = get_technicians(total_items)
     labor_cost = get_labor_cost(techs, req.hours)
 
+    with psycopg.connect(DB) as conn:
+        with conn.cursor() as cur: 
+            cur.execute(
+                """INSERT INTO quotes (client_name, headcount, equipment_cost, labor_cost, total_cost)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id
+                """, 
+                (req.client_name, req.headcount, equipment_cost, labor_cost,
+                 equipment_cost + labor_cost),
+            )
+            quote_id = cur.fetchone()[0] #grabs id
+        conn.commit()
+
     return {
+        "id": quote_id,
         "client": req.client_name,
         "line_items": line_items,
         "total_items": total_items,
@@ -127,3 +146,10 @@ def create_quote(req: QuoteRequest):
         "labor_cost": labor_cost,
         "total_cost": equipment_cost + labor_cost,
     }
+
+@app.get("/quotes")
+def list_quotes():
+    with psycopg.connect(DB) as conn:
+        with conn.cursor(row_factory=dict_row) as cur: #rows come back as dicts not tuples
+            cur.execute("SELECT * FROM quotes ORDER BY created_at DESC") #newest first
+            return cur.fetchall()
