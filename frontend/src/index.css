@@ -1,0 +1,63 @@
+/* ---------- base: dark theme ---------- */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #0f1115;
+  color: #e6e6e6;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.page { max-width: 640px; margin: 48px auto; padding: 0 20px; }
+
+h1 { font-size: 28px; margin: 0 0 24px; }
+h2 { font-size: 18px; margin: 0 0 12px; }
+
+/* ---------- cards ---------- */
+.card {
+  background: #171a21;
+  border: 1px solid #262b36;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+/* ---------- form ---------- */
+.form { display: grid; gap: 14px; }
+
+.field { display: grid; gap: 6px; font-size: 14px; color: #a0a6b3; }
+
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #a0a6b3; }
+
+input, select {
+  background: #0f1115;
+  color: #e6e6e6;
+  border: 1px solid #2f3542;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+
+input:focus, select:focus { outline: none; border-color: #4f8cff; }
+
+button {
+  background: #4f8cff;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover { background: #3d7bf0; }
+
+/* ---------- quote results ---------- */
+.row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #262b36; }
+.row:last-child { border-bottom: none; }
+.muted { color: #a0a6b3; }
+.total { font-size: 20px; font-weight: 700; color: #ffffff; }
+.error { color: #ff6b6b; }
+
+ul { list-style: none; padding: 0; margin: 0; }

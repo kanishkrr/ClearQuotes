@@ -7,9 +7,13 @@ from pydantic import BaseModel, Field
 import psycopg
 from psycopg.rows import dict_row
 
+from fastapi.middleware.cors import CORSMiddleware      # top of file
 DB = "dbname=clearwater"
 
 app = FastAPI(title="Clearwater Quotes API")
+
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+
 
 # ---------- PRICES (all in dollars) ----------
 SPEAKER_PAIR_PRICE = 200
