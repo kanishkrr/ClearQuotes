@@ -1,24 +1,12 @@
 import math
-from typing import Literal
 
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
-
-import psycopg
-from psycopg.rows import dict_row
-
-from fastapi.middleware.cors import CORSMiddleware      # top of file
-DB = "dbname=clearwater"
-
-app = FastAPI(title="Clearwater Quotes API")
-
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+from models import QuoteRequest
 
 
 # ---------- PRICES (all in dollars) ----------
 SPEAKER_PAIR_PRICE = 200
 SUB_PAIR_PRICE = 300
-MOVING_HEAD_PAIR_PRICE = 250
+MOVING_HEAD_PRICE = 150        # one light, not a pair
 UPLIGHT_PRICE = 15
 VIDEO_WALL_PRICES = {"16x9": 2500, "8x12": 1750}
 TRUCK_BASE_FEE = 250
@@ -33,20 +21,9 @@ TECH_OVERTIME_RATE = 75     # per tech, per hour past 5
 # ---------- ITEM WEIGHTS (how much setup work each thing is) ----------
 SPEAKER_PAIR_ITEMS = 1
 SUB_PAIR_ITEMS = 1.5
-MOVING_HEAD_PAIR_ITEMS = 1  # assumption: 1 item per pair
+MOVING_HEAD_ITEMS = 0.5     # two lights = one setup item, same as the old pair
 UPLIGHTS_PER_ITEM = 20      # every 20 uplights = 1 item
 VIDEO_WALL_ITEMS = 3
-
-
-# ---------- WHAT THE CLIENT SENDS ----------
-class QuoteRequest(BaseModel):
-    client_name: str
-    headcount: int = Field(gt=0)                       # must be > 0
-    hours: int = Field(default=5, ge=1)                # event length, at least 1
-    include_uplights: bool = True
-    moving_head_pairs: int = Field(default=0, ge=0)    # can't be negative
-    video_wall: Literal["none", "16x9", "8x12"] = "none"
-    distance_miles: float = Field(default=0, ge=0)     # from Edison, NJ (only used for video wall)
 
 
 # ---------- HELPER FUNCTIONS (one job each) ----------
@@ -63,14 +40,36 @@ def get_sound_package(headcount: int) -> tuple[int, int]:
     return 1, 0         # 2 speakers, no subs
 
 
+def round_to_step(value: float, step: int) -> int:
+    """Nearest increment of `step`. A tie rounds up (22.5 up to the next 5)."""
+    return int(step * math.floor(value / step + 0.5))
+
+
+def snap_even(count: int) -> int:
+    """Moving heads are hung in pairs, so an odd count moves up to the next even number."""
+    if count % 2 == 0:
+        return count
+    return count + 1
+
+
 def get_uplight_count(headcount: int) -> int:
-    """10 uplights at 75 guests or fewer, 40 at 350+, scaled evenly in between."""
-    if headcount <= 75:
-        return 10
-    if headcount >= 350:
+    """20 uplights at 100 guests or fewer, 40 at 300+, linear in between, in steps of 5."""
+    if headcount <= 100:
+        return 20
+    if headcount >= 300:
         return 40
-    fraction = (headcount - 75) / (350 - 75)    # how far between 75 and 350 (0.0 to 1.0)
-    return round(10 + fraction * 30)
+    fraction = (headcount - 100) / (300 - 100)
+    return round_to_step(20 + fraction * 20, 5)
+
+
+def get_moving_head_count(headcount: int) -> int:
+    """2 lights at 150 guests or fewer, 6 at 300+, and steps of 2 in between."""
+    if headcount <= 150:
+        return 2
+    if headcount >= 300:
+        return 6
+    fraction = (headcount - 150) / (300 - 150)
+    return round_to_step(2 + fraction * 4, 2)
 
 
 def get_technicians(total_items: float) -> int:
@@ -84,14 +83,8 @@ def get_labor_cost(techs: int, hours: int) -> int:
     return techs * (TECH_BASE_RATE + extra_hours * TECH_OVERTIME_RATE)
 
 
-# ---------- ROUTES ----------
-@app.get("/health")
-def health():
-    return {"status": "ok"}
-
-
-@app.post("/quotes")
-def create_quote(req: QuoteRequest):
+def calculate_quote(req: QuoteRequest) -> dict:
+    """Turn a form into line items and totals. No database and no network, so tests can call it alone."""
     line_items = []      # each piece of gear/fee that goes on the quote
     total_items = 0      # setup workload, used to figure out techs
 
@@ -103,17 +96,23 @@ def create_quote(req: QuoteRequest):
         line_items.append({"item": "Subwoofer pair", "qty": sub_pairs, "cost": sub_pairs * SUB_PAIR_PRICE})
         total_items += sub_pairs * SUB_PAIR_ITEMS
 
-    # 2. uplights (optional, scaled to headcount)
-    if req.include_uplights:
+    # 2. uplights. A stated count is used as-is. Otherwise scale from headcount.
+    uplights = req.uplight_count
+    if uplights is None:
         uplights = get_uplight_count(req.headcount)
+    if uplights > 0:
         line_items.append({"item": "Uplight", "qty": uplights, "cost": uplights * UPLIGHT_PRICE})
         total_items += math.ceil(uplights / UPLIGHTS_PER_ITEM)   # partial set of 20 still counts as 1
 
-    # 3. moving heads (optional)
-    if req.moving_head_pairs > 0:
-        line_items.append({"item": "Moving head pair", "qty": req.moving_head_pairs,
-                           "cost": req.moving_head_pairs * MOVING_HEAD_PAIR_PRICE})
-        total_items += req.moving_head_pairs * MOVING_HEAD_PAIR_ITEMS
+    # 3. moving heads, always an even count of individual lights.
+    moving_heads = req.moving_head_count
+    if moving_heads is None:
+        moving_heads = get_moving_head_count(req.headcount)
+    moving_heads = snap_even(moving_heads)
+    if moving_heads > 0:
+        line_items.append({"item": "Moving head", "qty": moving_heads,
+                           "cost": moving_heads * MOVING_HEAD_PRICE})
+        total_items += moving_heads * MOVING_HEAD_ITEMS
 
     # 4. video wall (optional) + required truck
     if req.video_wall != "none":
@@ -127,22 +126,7 @@ def create_quote(req: QuoteRequest):
     techs = get_technicians(total_items)
     labor_cost = get_labor_cost(techs, req.hours)
 
-    with psycopg.connect(DB) as conn:
-        with conn.cursor() as cur: 
-            cur.execute(
-                """INSERT INTO quotes (client_name, headcount, equipment_cost, labor_cost, total_cost)
-                VALUES (%s, %s, %s, %s, %s)
-                RETURNING id
-                """, 
-                (req.client_name, req.headcount, equipment_cost, labor_cost,
-                 equipment_cost + labor_cost),
-            )
-            quote_id = cur.fetchone()[0] #grabs id
-        conn.commit()
-
     return {
-        "id": quote_id,
-        "client": req.client_name,
         "line_items": line_items,
         "total_items": total_items,
         "technicians": techs,
@@ -150,10 +134,3 @@ def create_quote(req: QuoteRequest):
         "labor_cost": labor_cost,
         "total_cost": equipment_cost + labor_cost,
     }
-
-@app.get("/quotes")
-def list_quotes():
-    with psycopg.connect(DB) as conn:
-        with conn.cursor(row_factory=dict_row) as cur: #rows come back as dicts not tuples
-            cur.execute("SELECT * FROM quotes ORDER BY created_at DESC") #newest first
-            return cur.fetchall()
