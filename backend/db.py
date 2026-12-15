@@ -24,12 +24,39 @@ def _qty_for_json(qty):
     return as_float
 
 
-# adds quote columns that older databases are missing
+# creates the quote tables when they are missing
 def ensure_schema():
-    """Add columns introduced after the first schema, without dropping saved quotes."""
+    """Create the quote tables if needed. Does not delete saved quotes."""
     conn = _connect()
     try:
         with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quotes (
+                  id SERIAL PRIMARY KEY,
+                  client_name TEXT NOT NULL,
+                  event_date DATE NOT NULL,
+                  headcount INT NOT NULL,
+                  equipment_cost INT NOT NULL,
+                  labor_cost INT NOT NULL,
+                  total_cost INT NOT NULL,
+                  status TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft', 'sent', 'accepted', 'declined')),
+                  created_at TIMESTAMP DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS quote_line_items (
+                  id SERIAL PRIMARY KEY,
+                  quote_id INT NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+                  item TEXT NOT NULL,
+                  qty NUMERIC NOT NULL,
+                  cost INT NOT NULL
+                )
+                """
+            )
             cur.execute("ALTER TABLE quotes ADD COLUMN IF NOT EXISTS event_date DATE")
         conn.commit()
     except Exception:
