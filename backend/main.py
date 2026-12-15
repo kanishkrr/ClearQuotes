@@ -9,6 +9,7 @@ from models import ParseRequest, QuoteRequest, StatusUpdate
 from pricing import calculate_quote
 
 
+# prepares the database when the server starts
 @asynccontextmanager
 async def lifespan(_app):
     ensure_schema()
@@ -17,7 +18,6 @@ async def lifespan(_app):
 
 app = FastAPI(title="Clearwater Quotes API", lifespan=lifespan)
 
-# The React dev server is a different origin (port 5173), so the browser blocks us without this.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -31,11 +31,11 @@ def health():
     return {"status": "ok"}
 
 
+# prices a form and saves the quote
 @app.post("/quotes")
 def create_quote(req: QuoteRequest):
     result = calculate_quote(req)
     quote_id = save_quote(req, result)
-    # Same keys as the original route. "client" stays, even though the column is client_name.
     return {
         "id": quote_id,
         "client": req.client_name,
@@ -49,18 +49,18 @@ def create_quote(req: QuoteRequest):
     }
 
 
+# lists saved quotes
 @app.get("/quotes")
 def read_quotes():
     return list_quotes()
 
 
+# reads a client message into form fields
 @app.post("/quotes/parse")
 def parse_client_message(body: ParseRequest):
-    # Does not price and does not save. The person still reviews the form and clicks Get quote.
     try:
         return parse_inquiry(body.text)
     except Exception as exc:
-        # The browser only needs a friendly reason. The real error stays in the server terminal.
         print(f"parse failed: {exc}")
         raise HTTPException(
             status_code=502,
@@ -68,6 +68,7 @@ def parse_client_message(body: ParseRequest):
         )
 
 
+# loads one saved quote
 @app.get("/quotes/{quote_id}")
 def read_quote(quote_id: int):
     quote = get_quote(quote_id)
@@ -76,6 +77,7 @@ def read_quote(quote_id: int):
     return quote
 
 
+# deletes a quote
 @app.delete("/quotes/{quote_id}")
 def remove_quote(quote_id: int):
     if not delete_quote(quote_id):
@@ -83,6 +85,7 @@ def remove_quote(quote_id: int):
     return {"id": quote_id}
 
 
+# updates a quote status
 @app.patch("/quotes/{quote_id}/status")
 def patch_status(quote_id: int, body: StatusUpdate):
     quote = update_status(quote_id, body.status)

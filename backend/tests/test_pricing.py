@@ -44,8 +44,8 @@ def _cost(result, item_name):
     return line["cost"]
 
 
+# checks the sample quote for 300 guests
 def test_example_300_guests():
-    # 300 guests, 6 hours, 40 uplights, 2 moving heads, 8x12 wall, 30 miles.
     result = calculate_quote(_quote(
         headcount=300,
         hours=6,
@@ -70,8 +70,8 @@ def test_example_300_guests():
     assert result["total_cost"] == 4930
 
 
+# checks speaker counts at each guest tier
 def test_sound_tier_boundaries():
-    # The break is "more than" this many guests, so the number itself stays in the lower tier.
     cases = [
         (100, 1, 0),
         (101, 1, 1),
@@ -88,8 +88,8 @@ def test_sound_tier_boundaries():
         assert _qty(result, "Subwoofer pair") == sub_pairs, headcount
 
 
+# scales lights when the client gave no count
 def test_uplight_and_moving_head_scale_when_unspecified():
-    # None means the client did not give a count, so both follow headcount.
     small = calculate_quote(_quote(headcount=80, uplight_count=None, moving_head_count=None))
     mid = calculate_quote(_quote(headcount=200, uplight_count=None, moving_head_count=None))
     large = calculate_quote(_quote(headcount=300, uplight_count=None, moving_head_count=None))
@@ -100,11 +100,11 @@ def test_uplight_and_moving_head_scale_when_unspecified():
     assert _qty(mid, "Moving head") == 4
     assert _qty(large, "Uplight") == 40
     assert _qty(large, "Moving head") == 6
-    # $15 a light, $150 a light.
     assert _cost(mid, "Uplight") == 450
     assert _cost(mid, "Moving head") == 600
 
 
+# checks the light counts at the step boundaries
 def test_scale_steps():
     assert get_uplight_count(100) == 20
     assert get_uplight_count(125) == 25
@@ -117,6 +117,7 @@ def test_scale_steps():
     assert get_moving_head_count(263) == 6
 
 
+# keeps a typed count and evens moving heads
 def test_specified_counts_are_kept_and_moving_heads_stay_even():
     result = calculate_quote(_quote(headcount=200, uplight_count=7, moving_head_count=5))
     assert _qty(result, "Uplight") == 7
@@ -129,21 +130,22 @@ def test_specified_counts_are_kept_and_moving_heads_stay_even():
     assert _qty(none, "Moving head") == 0
 
 
+# rejects an event date in the past
 def test_event_date_cannot_be_in_the_past():
     with pytest.raises(ValidationError):
         _quote(event_date=date.today() - timedelta(days=1))
     _quote(event_date=date.today())
 
 
+# always uses at least one technician
 def test_minimum_one_technician():
-    # Speakers are always on the quote, so this is the smallest real job: still one tech.
     result = calculate_quote(_quote(headcount=10, uplight_count=0, moving_head_count=0))
     assert result["total_items"] == 1
     assert result["technicians"] == 1
-    # The floor also holds if a caller passes a workload below one item.
     assert get_technicians(0) == 1
 
 
+# charges the base labor rate under five hours
 def test_hours_under_five_still_charge_the_base():
     short = calculate_quote(_quote(headcount=80, hours=1))
     full_base = calculate_quote(_quote(headcount=80, hours=5))
@@ -152,6 +154,7 @@ def test_hours_under_five_still_charge_the_base():
     assert short["labor_cost"] == full_base["labor_cost"]
 
 
+# leaves off the truck fee without a video wall
 def test_no_truck_without_a_video_wall():
     result = calculate_quote(_quote(headcount=200, video_wall="none", distance_miles=30))
     for line in result["line_items"]:

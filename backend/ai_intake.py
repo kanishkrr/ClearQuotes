@@ -10,16 +10,13 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
-# Same folder as this file, so the app finds backend/.env no matter which directory you start it from.
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-# Llama running on this computer through Ollama. The client message never leaves the machine.
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
 LLM_MODEL = os.getenv("LLM_MODEL", "llama3.1")
-# Stop waiting on a stuck local model. The form can still be filled in by hand.
 LLM_TIMEOUT_SECONDS = 20
 
-# The model only fills the form. pricing.py is the only place prices are calculated.
+# writes the instructions sent to the model
 def _system_prompt() -> str:
     """Built per call so a date with no year is resolved against today, not the day the server started."""
     today = date.today().isoformat()
@@ -56,7 +53,6 @@ Rules:
 class ParsedIntake(BaseModel):
     """Every field is optional. None means the message did not say."""
 
-    # Ignore extra keys (such as a price the model was told not to invent) instead of failing the whole parse.
     model_config = ConfigDict(extra="ignore")
 
     client_name: str | None = None
@@ -71,12 +67,13 @@ class ParsedIntake(BaseModel):
     notes: str | None = None
 
 
+# asks the local model for a reply
 def _complete(text: str) -> str:
     """Ask the local Llama model and return the raw text it produced."""
     body = {
         "model": LLM_MODEL,
-        "stream": False,       # wait for the whole reply, instead of a stream of pieces
-        "format": "json",      # Ollama's own switch for "reply with a JSON object"
+        "stream": False,
+        "format": "json",
         "messages": [
             {"role": "system", "content": _system_prompt()},
             {
@@ -100,6 +97,7 @@ def _complete(text: str) -> str:
     return payload["message"]["content"]
 
 
+# turns a client message into form fields
 def parse_inquiry(text: str) -> ParsedIntake:
     """Call the model, parse JSON, and validate it. Retry once if the JSON or the fields are bad."""
     last_error = None
@@ -109,7 +107,6 @@ def parse_inquiry(text: str) -> ParsedIntake:
             data = json.loads(raw)
             return ParsedIntake.model_validate(data)
         except (json.JSONDecodeError, ValidationError, TypeError) as exc:
-            # TypeError covers a null body (json.loads(None)), which is also a bad reply.
             last_error = exc
     raise ValueError(
         "The model did not return usable quote fields after one retry. "

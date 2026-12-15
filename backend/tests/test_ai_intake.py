@@ -22,6 +22,7 @@ def _valid_json():
     })
 
 
+# accepts a valid model reply
 def test_valid_json_parses(monkeypatch):
     calls = {"count": 0}
 
@@ -45,6 +46,7 @@ def test_valid_json_parses(monkeypatch):
     assert parsed.missing_fields == []
 
 
+# rejects an unknown video wall size
 def test_hallucinated_video_wall_is_rejected(monkeypatch):
     calls = {"count": 0}
 
@@ -59,10 +61,10 @@ def test_hallucinated_video_wall_is_rejected(monkeypatch):
     monkeypatch.setattr(ai_intake, "_complete", fake_complete)
     with pytest.raises(ValueError):
         parse_inquiry("We want a huge video wall")
-    # "20x10" is not an allowed size, so validation fails and we retry once, then stop.
     assert calls["count"] == 2
 
 
+# retries once after a bad reply
 def test_invalid_json_retries_once(monkeypatch):
     calls = {"count": 0}
 
@@ -81,6 +83,7 @@ def test_invalid_json_retries_once(monkeypatch):
     assert parsed.missing_fields == ["headcount"]
 
 
+# stops after one bad retry
 def test_invalid_json_does_not_retry_past_once(monkeypatch):
     calls = {"count": 0}
 

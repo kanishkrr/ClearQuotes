@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
 
-# backend/.env holds DATABASE_URL. A missing file is fine; we fall back to the local database.
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "dbname=clearwater")
@@ -25,6 +24,7 @@ def _qty_for_json(qty):
     return as_float
 
 
+# adds quote columns that older databases are missing
 def ensure_schema():
     """Add columns introduced after the first schema, without dropping saved quotes."""
     conn = _connect()
@@ -39,12 +39,12 @@ def ensure_schema():
         conn.close()
 
 
+# stores a quote and its line items together
 def save_quote(req, result) -> int:
     """Insert the quote and its line items together. One commit, so a failure saves neither."""
     conn = _connect()
     try:
         with conn.cursor() as cur:
-            # RETURNING id lets us attach line items without a second lookup.
             cur.execute(
                 """
                 INSERT INTO quotes (client_name, event_date, headcount, equipment_cost, labor_cost, total_cost)
@@ -73,13 +73,13 @@ def save_quote(req, result) -> int:
         conn.commit()
         return quote_id
     except Exception:
-        # Roll back the quote too if a line item insert failed.
         conn.rollback()
         raise
     finally:
         conn.close()
 
 
+# returns saved quotes newest first
 def list_quotes():
     """Newest quotes first. Line items are not included; the list screen only needs the header."""
     conn = _connect()
@@ -91,6 +91,7 @@ def list_quotes():
         conn.close()
 
 
+# loads one quote with its line items
 def get_quote(quote_id: int):
     """One quote plus the line items saved with it. None if that id does not exist."""
     conn = _connect()
@@ -101,7 +102,6 @@ def get_quote(quote_id: int):
             if quote is None:
                 return None
 
-            # id order matches the order pricing.py appended the rows.
             cur.execute(
                 """
                 SELECT item, qty, cost
@@ -124,6 +124,7 @@ def get_quote(quote_id: int):
         conn.close()
 
 
+# deletes a quote and its line items
 def delete_quote(quote_id: int) -> bool:
     """Delete the quote. Its line items go with it. False if that id does not exist."""
     conn = _connect()
@@ -140,6 +141,7 @@ def delete_quote(quote_id: int) -> bool:
         conn.close()
 
 
+# sets a quote status
 def update_status(quote_id: int, status: str):
     """Set status and return the row. None if that id does not exist."""
     conn = _connect()

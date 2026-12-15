@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import "./App.css"
 
-// Vite only exposes variables that start with VITE_. Falls back to the local API.
 const API = import.meta.env.VITE_API_URL || "http://localhost:8000"
 
 function todayIso() {
@@ -18,7 +17,7 @@ function formatDate(value) {
   return `${month}/${day}/${year}`
 }
 
-// Same steps as get_uplight_count and get_moving_head_count in pricing.py.
+// scales uplights from the headcount
 function scaledUplightCount(headcount) {
   const guests = Number(headcount)
   if (!Number.isFinite(guests) || guests <= 100) return 20
@@ -27,6 +26,7 @@ function scaledUplightCount(headcount) {
   return Math.round(raw / 5) * 5
 }
 
+// scales moving heads from the headcount
 function scaledMovingHeadCount(headcount) {
   const guests = Number(headcount)
   if (!Number.isFinite(guests) || guests <= 150) return 2
@@ -42,8 +42,8 @@ function evenCount(count) {
   return value + 1
 }
 
+// draws one opened quote
 function QuoteCard({ quote }) {
-  // A new quote uses "client". A saved quote uses the column name "client_name".
   const quoteName = quote.client != null ? quote.client : quote.client_name
   return (
     <div className="card">
@@ -69,13 +69,12 @@ function QuoteCard({ quote }) {
   )
 }
 
+// runs the quote page
 function App() {
-  // ---------- PART 1: memory (state) ----------
   const [clientName, setClientName] = useState("")
   const [eventDate, setEventDate] = useState("")
   const [headcount, setHeadcount] = useState(100)
   const [hours, setHours] = useState(5)
-  // Blank and not specified means pricing scales the count from headcount.
   const [uplightCount, setUplightCount] = useState("")
   const [uplightsSpecified, setUplightsSpecified] = useState(false)
   const [movingHeadCount, setMovingHeadCount] = useState("")
@@ -85,22 +84,17 @@ function App() {
 
   const [message, setMessage] = useState("")
   const [parsing, setParsing] = useState(false)
-  // Field names the model couldn't fill. Highlighted until the person edits them.
   const [needsReview, setNeedsReview] = useState([])
   const [locationText, setLocationText] = useState("")
   const [notes, setNotes] = useState("")
 
-  const [openedQuote, setOpenedQuote] = useState(null) // saved quote opened into the right column
-  const [savedQuotes, setSavedQuotes] = useState([]) // list from GET /quotes
+  const [openedQuote, setOpenedQuote] = useState(null)
+  const [savedQuotes, setSavedQuotes] = useState([])
   const [quoteQuery, setQuoteQuery] = useState("")
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
-  // Stays locked after a save. The request returns before a second click lands, so the
-  // in-flight flag alone was already false and the API stored another identical quote.
   const saveLock = useRef(false)
   const savedSnapshot = useRef("")
-
-  // ---------- PART 2: functions ----------
 
   function fieldClass(name) {
     if (needsReview.includes(name)) {
@@ -109,7 +103,6 @@ function App() {
     return "field"
   }
 
-  // Drop the highlight once the person has looked at that box.
   function markReviewed(field) {
     setNeedsReview((current) => current.filter((name) => name !== field))
   }
@@ -129,7 +122,6 @@ function App() {
     })
   }
 
-  // A second click of the same form does nothing. Editing a field allows another save.
   useEffect(() => {
     if (!saveLock.current || !savedSnapshot.current) return
     if (formSnapshot() !== savedSnapshot.current) {
@@ -139,7 +131,7 @@ function App() {
     }
   })
 
-  // GET /quotes: load every saved quote from the database
+  // loads every saved quote
   async function loadQuotes() {
     try {
       const res = await fetch(`${API}/quotes`)
@@ -147,21 +139,18 @@ function App() {
         return
       }
       const data = await res.json()
-      // A failed response must not replace the list with something that isn't an array.
       if (Array.isArray(data)) {
         setSavedQuotes(data)
       }
     } catch {
-      // The form still works when the API is down. The list stays as it was.
     }
   }
 
-  // run loadQuotes once, when the page first opens
   useEffect(() => {
     loadQuotes()
   }, [])
 
-  // POST /quotes/parse: fill the form from a pasted message. Does not price or save.
+  // fills the form from a pasted message
   async function fillFromMessage() {
     setError("")
     setParsing(true)
@@ -173,7 +162,6 @@ function App() {
       })
 
       if (!res.ok) {
-        // Leave every form field as it is so the quote can still be typed by hand.
         setError("Couldn't read that message. Fill in the form by hand.")
         return
       }
@@ -199,7 +187,6 @@ function App() {
       }
       if (data.video_wall != null) setVideoWall(data.video_wall)
 
-      // Hint and notes describe this message. A new message replaces them.
       setLocationText(data.location_text || "")
       setNotes(data.notes || "")
       setNeedsReview(data.missing_fields || [])
@@ -210,9 +197,9 @@ function App() {
     }
   }
 
-  // POST /quotes: send the form, get a quote back
+  // saves the form and opens the quote
   async function getQuote(e) {
-    e.preventDefault()          // stop the browser from reloading the page on submit
+    e.preventDefault()
     if (saveLock.current) return
     saveLock.current = true
 
@@ -242,7 +229,7 @@ function App() {
         body: JSON.stringify({
           client_name: clientName,
           event_date: eventDate,
-          headcount: Number(headcount),          // input boxes give text; API wants numbers
+          headcount: Number(headcount),
           hours: Number(hours),
           uplight_count: uplightsSpecified && uplightCount !== "" ? Number(uplightCount) : null,
           moving_head_count: movingToSend,
@@ -251,15 +238,15 @@ function App() {
         }),
       })
 
-      if (!res.ok) {              // 422 or 500: show an error instead of crashing
+      if (!res.ok) {
         setError(`Something's wrong with the form (status ${res.status})`)
         return
       }
 
       const data = await res.json()
       savedSnapshot.current = formSnapshot(movingHeadsSpecified ? movingToSend : null)
-      setOpenedQuote(data)        // breakdown goes in the right column, not under the button
-      loadQuotes()                // refresh the saved list so the new one shows up
+      setOpenedQuote(data)
+      loadQuotes()
       saved = true
     } finally {
       if (!saved) {
@@ -269,7 +256,7 @@ function App() {
     }
   }
 
-  // GET /quotes/{id}: show the line items that were stored, not a new price.
+  // opens a saved quote
   async function openQuote(id) {
     setError("")
     const res = await fetch(`${API}/quotes/${id}`)
@@ -281,7 +268,7 @@ function App() {
     setOpenedQuote(data)
   }
 
-  // DELETE /quotes/{id}. Line items are removed with the quote.
+  // deletes a saved quote
   async function deleteQuote(id) {
     if (!window.confirm("Are you sure you want to delete this quote?")) return
     setError("")
@@ -294,8 +281,6 @@ function App() {
     loadQuotes()
   }
 
-  // Miles only change the truck fee, which only exists when there is a video wall.
-  // Also show the box when the message named a place, so the hint has somewhere to sit.
   const showMiles = videoWall !== "none" || locationText !== ""
   const uplightFieldValue = uplightsSpecified ? uplightCount : String(scaledUplightCount(headcount))
   const movingFieldValue = movingHeadsSpecified ? movingHeadCount : String(scaledMovingHeadCount(headcount))
@@ -309,7 +294,6 @@ function App() {
       })
     : savedQuotes
 
-  // ---------- PART 3: what to draw ----------
   return (
     <div className="page">
       <h1>Clear Quotes</h1>
