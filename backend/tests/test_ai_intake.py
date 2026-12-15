@@ -83,6 +83,38 @@ def test_invalid_json_retries_once(monkeypatch):
     assert parsed.missing_fields == ["headcount"]
 
 
+# reads the hosted model's message, not its reasoning
+def test_groq_reply_uses_message_content(monkeypatch):
+    monkeypatch.setattr(ai_intake, "GROQ_API_KEY", "test-key")
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "choices": [{
+                    "message": {
+                        "reasoning": "ignored",
+                        "content": json.dumps({"client_name": "Priya", "missing_fields": []}),
+                    }
+                }]
+            }).encode("utf-8")
+
+    def fake_urlopen(request, timeout):
+        assert request.full_url == ai_intake.GROQ_URL
+        assert request.get_header("Authorization") == "Bearer test-key"
+        assert timeout == ai_intake.LLM_TIMEOUT_SECONDS
+        return FakeResponse()
+
+    monkeypatch.setattr(ai_intake.urllib.request, "urlopen", fake_urlopen)
+    parsed = parse_inquiry("Priya called about a wedding")
+    assert parsed.client_name == "Priya"
+
+
 # stops after one bad retry
 def test_invalid_json_does_not_retry_past_once(monkeypatch):
     calls = {"count": 0}
